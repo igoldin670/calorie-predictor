@@ -4,12 +4,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sklearn.model_selection import train_test_split, KFold, cross_val_score
+from sklearn.model_selection import train_test_split, RepeatedKFold, cross_val_score
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.impute import SimpleImputer
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import RidgeCV
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 import joblib
 import sys
@@ -35,7 +35,7 @@ RANDOM_SEED = 42  #reproducible
 #
 #raw columns we expect in the csv (before feature engineering happens)
 #
-REQUIRED_COLS = {"age", "sex", "height_cm", "weight_kg", "activity_level", "tdee_kcal"}
+REQUIRED_COLS = {"age", "sex", "height_cm", "weight_kg", "tdee_kcal"}
 
 
 def load_data(path):
@@ -73,15 +73,12 @@ def split_xy(df: pd.DataFrame):
 
 
 #after FeatureBuilder runs, these are the columns our preprocessor expects
-NUM_COLS = [
-    "age", "height_cm", "weight_kg", "bmi", "bmi2",
-    "body_fat_pct", "resting_hr", "steps_per_day",
-    "msj_tdee", "km_tdee",
-]
-CAT_COLS = ["activity_level", "sex"]
+NUM_COLS = ["age", "height_cm", "weight_kg"]
+CAT_COLS = ["sex"]
+FORMULA_MULT = 1.55  #"moderate", used for the plain formula we compare against
 
 
-def make_pipeline(random_state=RANDOM_SEED):
+def make_pipeline():
     """assemble the full sklearn pipeline: features -> preprocess -> model."""
 
     preprocess = ColumnTransformer(
@@ -98,14 +95,8 @@ def make_pipeline(random_state=RANDOM_SEED):
         remainder="drop",  #we only keep what we actually use
     )
 
-    model = HistGradientBoostingRegressor(
-        random_state=random_state,
-        learning_rate=0.06,
-        max_iter=600,
-        early_stopping=True,        #saves time
-        validation_fraction=0.10,
-        min_samples_leaf=20,
-    )
+    #boosting did worse than this on the measured data (270 vs 259 kcal average error), so keep it simple
+    model = RidgeCV(alphas=np.logspace(-2, 3, 12))
 
     pipe = Pipeline([
         ("feat", FeatureBuilder()),  #our custom transformer
@@ -120,10 +111,14 @@ def train_and_eval(df):
     X_train, X_test, y_train, y_test = split_xy(df)
     pipe = make_pipeline()
 
-    #cross-val on the train split; 5 folds is usually fine tbh
-    kf = KFold(n_splits=5, shuffle=True, random_state=RANDOM_SEED)
-    cv_mae = -cross_val_score(pipe, X_train, y_train, cv=kf, scoring="neg_mean_absolute_error")
+    #cross-val on everyone, repeated because a few hundred people makes one split noisy
+    X_all, y_all = df.drop(columns=[TARGET]), df[TARGET].astype(float)
+    cv = RepeatedKFold(n_splits=5, n_repeats=5, random_state=RANDOM_SEED)
+    cv_mae = -cross_val_score(pipe, X_all, y_all, cv=cv, scoring="neg_mean_absolute_error")
     print(f"[CV]     MAE: {cv_mae.mean():.1f} +/- {cv_mae.std():.1f}")
+
+    formula = FeatureBuilder().transform(X_all)["msj_bmr"] * FORMULA_MULT
+    print(f"[FORMULA] MAE: {mean_absolute_error(y_all, formula):.1f}  (Mifflin-St Jeor x {FORMULA_MULT})")
 
     #fit and evaluate on held-out test
     pipe.fit(X_train, y_train)

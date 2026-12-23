@@ -1,9 +1,31 @@
 # TDEE Calorie Predictor
 
-A small, reproducible **Total Daily Energy Expenditure** (TDEE) predictor.  
-It bundles a scikit-learn pipeline (custom feature engineering → preprocessing → gradient boosting) and a **Streamlit** app so anyone can train a model and get calorie estimates from basic inputs.
+This estimates how many calories an adult burns per day from age, sex, height and weight. It trains a scikit-learn model on 382 people whose daily burn was measured, and includes a **Streamlit** app for trying it.
 
-On 400 held-out rows of the included CSV, the model's average error is **81 kcal per day**. The standard formula it starts from (Mifflin–St Jeor times an activity factor) is off by **244 kcal per day** on the same rows. Test R² is 0.962.
+**The model is only about as accurate as the standard formula.** In repeated 5-fold cross-validation, its average error was **259 kcal per day**. The Mifflin–St Jeor formula times 1.55 was off by **262 kcal** on the same people. Age, sex, height and weight explain a bit under half of the variation in calorie burn (R² 0.48 on the 77 held-out people).
+
+An earlier version reported an error of 81 kcal. That came from made-up data, which has been replaced.
+
+---
+
+## The data
+
+Each row is one person. Their daily calorie burn was measured with doubly labeled water, which tracks how fast the body uses up tagged water while people go about normal life.
+
+| Study | People | Ages | Who |
+| --- | ---: | --- | --- |
+| [Valiani et al. 2017](https://doi.org/10.1371/journal.pone.0186289) | 301 | 70–82 | US adults in the Health, Aging and Body Composition Study |
+| [Albuquerque et al. 2015](https://doi.org/10.1371/journal.pone.0131891) | 66 | 19–44 | Low-income women in Maceió, Brazil |
+| [Kinnunen et al. 2019](https://doi.org/10.1371/journal.pone.0219563) | 15 | 19–39 | Finnish men, measured before a training program |
+
+All three were published in PLOS ONE under CC BY. `src/prepare_data.py` downloads the original files and builds `data/tdee_data.csv`. It leaves out two people: one whose measurement failed the study's own quality check, and one recorded with more lean mass than body weight.
+
+### Limits
+
+- **Nobody in the data is 45 to 69**, so predictions for those ages are a guess between the two groups.
+- **The only younger men are the 15 from Finland.**
+- **It doesn't carry over well to new groups.** Trained without one study and tested on it, the model was off by 190 kcal for Finland, 313 for Brazil and 373 for the US group.
+- **Activity isn't an input.** The studies recorded it in ways that can't be compared, so it will probably guess too low for very active people. The earlier inputs for steps and resting heart rate are gone too, because no usable data stood behind them.
 
 ---
 
@@ -17,7 +39,8 @@ On 400 held-out rows of the included CSV, the model's average error is **81 kcal
     # 2) Install deps
     pip install -r requirements.txt
 
-    # 3) (Optional) Train a model from the sample CSV
+    # 3) (Optional) Rebuild the data and retrain
+    python src/prepare_data.py
     python src/train.py
 
     # 4) Run the app
@@ -34,7 +57,7 @@ If you already have a trained model somewhere else, point the app to it:
 
 - **Training script** (`src/train.py`)  
   - 80/20 train/test split  
-  - 5-fold CV on the training split  
+  - 5-fold CV on everyone, repeated 5 times, next to the plain formula  
   - Saves `models/tdee_pipeline.joblib` with the *entire* pipeline + a small `meta` dict containing `residual_std` (used by the app to show a ±1σ band).
 
 - **Feature engineering** (`src/features.py`)  
@@ -43,8 +66,8 @@ If you already have a trained model somewhere else, point the app to it:
   - Implemented as an sklearn transformer (`FeatureBuilder`) so pickling/cloning works anywhere.
 
 - **Streamlit app** (`src/streamlit_app.py`)  
-  - Simple form for age/sex/height/weight/activity (+ optional body fat %, RHR, steps)  
-  - Displays predicted kcal/day and a ±1σ band, about ±102 kcal with the included data  
+  - Simple form for age, sex, height and weight  
+  - Displays predicted kcal/day and a ±1σ band, about ±328 kcal  
   - Includes a tiny “legacy shim” so older models saved with `FunctionTransformer(build_features)` also load.
 
 ---
@@ -54,10 +77,11 @@ If you already have a trained model somewhere else, point the app to it:
     calorie-predictor/
     ├─ src/
     │  ├─ features.py          # FeatureBuilder transformer (BMI/BMR, etc.)
+    │  ├─ prepare_data.py      # Builds the CSV from the published studies
     │  ├─ train.py             # Train & save pipeline bundle
     │  └─ streamlit_app.py     # Streamlit UI for predictions
     ├─ data/
-    │  └─ tdee_data.csv        # 2,000 rows used for training and testing
+    │  └─ tdee_data.csv        # 382 measured people
     ├─ models/
     │  └─ tdee_pipeline.joblib # Saved model
     ├─ requirements.txt        # Pinned dependencies
@@ -71,20 +95,18 @@ The training CSV should have these columns (headers are case-sensitive):
 
 | column           | type   | notes |
 |------------------|--------|-------|
+| `study`          | str    | where the row came from, not used by the model |
 | `age`            | int    | 16–90 filtered by default |
 | `sex`            | str    | `male` / `female` (common aliases like `m`/`f` mapped) |
 | `height_cm`      | float  | 120–220 filtered |
 | `weight_kg`      | float  | 35–220 filtered |
-| `activity_level` | str    | one of: `sedentary`, `light`, `moderate`, `very`, `athlete` (phrases are folded, e.g. “very active” → `very`) |
-| `body_fat_pct`   | float? | optional (used for Katch–McArdle) |
-| `resting_hr`     | float? | optional |
-| `steps_per_day`  | float? | optional |
-| `tdee_kcal`      | float  | **target** |
+| `body_fat_pct`   | float  | in the data but not used by the model, since it didn't clearly help |
+| `tdee_kcal`      | int    | **target**, measured |
 
 **Minimal example row:**
 
-    age,sex,height_cm,weight_kg,activity_level,body_fat_pct,resting_hr,steps_per_day,tdee_kcal
-    28,male,178,72,moderate,,60,8000,2550
+    age,sex,height_cm,weight_kg,tdee_kcal
+    28,male,178,72,2550
 
 ---
 
@@ -92,11 +114,9 @@ The training CSV should have these columns (headers are case-sensitive):
 
 1. **FeatureBuilder** (`src/features.py`) runs first and adds:
    - `height_m`, `bmi`, `bmi2`
-   - **Mifflin–St Jeor BMR** and **Katch–McArdle BMR** (if body fat % present)
-   - Activity-adjusted TDEE baselines (`msj_tdee`, `km_tdee`) using:  
-     `sedentary: 1.20, light: 1.375, moderate: 1.55, very: 1.725, athlete: 1.90`
-2. **ColumnTransformer** imputes & scales numerics, imputes & one-hot encodes categoricals.
-3. **HistGradientBoostingRegressor** fits the final predictor (with early stopping).
+   - **Mifflin–St Jeor BMR**, used for the formula comparison
+2. **ColumnTransformer** keeps age, height, weight and sex, then scales and encodes them.
+3. **RidgeCV**, a linear model, makes the prediction. The gradient boosting model used before scored worse on the measured data (270 against 259 kcal).
 4. Training prints CV/test metrics and saves:  
    `{"pipeline": sklearn_pipeline, "meta": {"residual_std": <float>}}`
 5. The app loads that bundle and shows `prediction ± residual_std`.
@@ -127,7 +147,7 @@ Examples:
 
 - **Prediction failed (column/type mismatch)**  
   Ensure your input row has these raw fields:  
-  `age, sex, height_cm, weight_kg, activity_level, body_fat_pct, resting_hr, steps_per_day`
+  `age, sex, height_cm, weight_kg`
 
 - **Large files rejected by git**  
   Don’t commit `.joblib`. Use Releases or Git LFS.
@@ -163,4 +183,4 @@ Issues and PRs welcome! Please:
 
 ## License
 
-MIT
+The code is MIT. The data comes from the three studies above and is shared under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with credit to their authors.
