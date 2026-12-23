@@ -1,6 +1,6 @@
 # TDEE Calorie Predictor
 
-This estimates how many calories an adult burns per day from age, sex, height and weight. It trains a scikit-learn model on 382 people whose daily burn was measured, and includes a **Streamlit** app for trying it.
+This estimates how many calories an adult burns per day from age, sex, height and weight. The data covers 382 people whose daily burn was measured. The saved scikit-learn model was trained on 305 of them, with the other 77 held out for testing. A **Streamlit** app lets you try it.
 
 **The model is only about as accurate as the standard formula.** In repeated 5-fold cross-validation, its average error was **259 kcal per day**. The Mifflin–St Jeor formula times 1.55 was off by **262 kcal** on the same people. Age, sex, height and weight explain a bit under half of the variation in calorie burn (R² 0.48 on the 77 held-out people).
 

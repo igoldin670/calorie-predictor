@@ -70,7 +70,7 @@ def load_pipeline_and_meta(path: Path):
 #
 st.set_page_config(page_title="TDEE Predictor", page_icon="🔥", layout="centered")
 st.title("TDEE Predictor (kcal/day)")
-st.caption("Tiny app on top of a linear model trained on 382 people whose daily burn was measured.")
+st.caption("Tiny app on top of a linear model trained on 305 people whose daily burn was measured.")
 
 with st.sidebar:
     st.subheader("Model")
