@@ -70,7 +70,7 @@ def load_pipeline_and_meta(path: Path):
 #
 st.set_page_config(page_title="TDEE Predictor", page_icon="🔥", layout="centered")
 st.title("TDEE Predictor (kcal/day)")
-st.caption("Tiny app on top of a HistGradientBoostingRegressor.")
+st.caption("Tiny app on top of a linear model trained on 305 people whose daily burn was measured.")
 
 with st.sidebar:
     st.subheader("Model")
@@ -93,16 +93,11 @@ st.markdown("### Your info (we'll guess your burn)")
 with st.form("tdee_form", clear_on_submit=False):
     c1, c2 = st.columns(2)
     with c1:
-        age = st.number_input("Age (years)", 16, 90, 25, step=1)
+        age = st.number_input("Age (years)", 19, 82, 25, step=1)  #ages in the data
         height_cm = st.number_input("Height (cm)", 120, 220, 175, step=1)
+    with c2:
         weight_kg = st.number_input("Weight (kg)", 35, 220, 70, step=1)
         sex = st.selectbox("Sex", ["male", "female"], index=0)
-    with c2:
-        activity_level = st.selectbox("Activity level", ["sedentary","light","moderate","very","athlete"], index=2)
-        provide_bf = st.checkbox("Provide body fat %", value=False)
-        body_fat_pct = st.number_input("Body fat (%)", 0.0, 70.0, 20.0, step=0.5, disabled=not provide_bf)
-        resting_hr = st.number_input("Resting heart rate (bpm)", 30, 220, 60, step=1)
-        steps_per_day = st.number_input("Steps per day", 0, 100000, 8000, step=500)
     submitted = st.form_submit_button("Predict")
 
 #bmi readout (not used by model directly, just for vibes)
@@ -117,10 +112,6 @@ if submitted:
         "sex": str(sex).lower().strip(),
         "height_cm": float(height_cm),
         "weight_kg": float(weight_kg),
-        "activity_level": str(activity_level).lower().strip(),
-        "body_fat_pct": float(body_fat_pct) if provide_bf else np.nan,
-        "resting_hr": float(resting_hr),
-        "steps_per_day": float(steps_per_day),
     }])
     try:
         yhat = float(pipe.predict(X)[0])
@@ -131,12 +122,12 @@ if submitted:
 
         with st.expander("peek at engineered features (for this input)"):
             # purely for transparency; the pipeline will engineer these anyway
-            st.dataframe(build_features(X.copy()))
+            st.dataframe(pipe.named_steps["feat"].transform(X)[["bmi", "msj_bmr"]])
 
     except Exception as e:
         st.error("Prediction failed (probably a column/type issue).")
         st.exception(e)
-        st.caption("Expected raw columns: age, sex, height_cm, weight_kg, activity_level, body_fat_pct, resting_hr, steps_per_day")
+        st.caption("Expected raw columns: age, sex, height_cm, weight_kg")
 
 st.markdown("---")
 st.caption("Set `TDEE_MODEL_PATH` if your model lives somewhere else. Default: models/tdee_pipeline.joblib")
