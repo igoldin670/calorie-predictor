@@ -183,4 +183,4 @@ Issues and PRs welcome! Please:
 
 ## License
 
-The code is MIT. The data comes from the three studies above and is shared under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with credit to their authors.
+The code is [MIT](LICENSE). The data comes from the three studies above and is shared under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with credit to their authors.
